@@ -2,12 +2,51 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Poligono;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 
 class UserController extends Controller
 {
+    // Roles que cada tipo de usuario puede asignar.
+    // "root" solo se crea con: php artisan geoportal:crear-root
+    private const ROLES_ASIGNABLES = [
+        'root' => ['administrador', 'tecnico', 'jefe_operativo', 'capturista'],
+        'administrador' => ['tecnico', 'jefe_operativo', 'capturista'],
+        'tecnico' => ['jefe_operativo', 'capturista'],
+        'jefe_operativo' => ['capturista'],
+    ];
+
+    private function rolesAsignables(): array
+    {
+        return self::ROLES_ASIGNABLES[auth()->user()->tipo_usuario] ?? [];
+    }
+
+    // Root gestiona a todos menos a otros root; los demás, solo a quienes crearon.
+    private function puedeGestionar(User $user): bool
+    {
+        $auth = auth()->user();
+
+        if ($auth->tipo_usuario === 'root') {
+            return $user->tipo_usuario !== 'root';
+        }
+
+        return in_array($user->tipo_usuario, $this->rolesAsignables(), true)
+            && (int) $user->created_by === (int) $auth->id;
+    }
+
+    // Gestionar a otro usuario o consultar/editar la cuenta propia.
+    private function autorizarAcceso(User $user): void
+    {
+        abort_unless(
+            (int) $user->id === (int) auth()->id() || $this->puedeGestionar($user),
+            403,
+            'No tiene permisos para gestionar este usuario.'
+        );
+    }
+
     // Obtener todos los usuarios
     public function index()
     {
@@ -27,6 +66,8 @@ class UserController extends Controller
     {
         $user = User::find($id);
         if ($user) {
+            $this->autorizarAcceso($user);
+
             return response()->json($user);
         }
         return response()->json(['error' => 'Usuario no encontrado'], 404);
@@ -35,12 +76,18 @@ class UserController extends Controller
     // Crear un nuevo usuario
     public function store(Request $request)
     {
+        abort_if(
+            empty($this->rolesAsignables()),
+            403,
+            'No tiene permisos para crear usuarios.'
+        );
+
         $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email',
             'password' => 'required|string|min:6',
             'telefono' => 'nullable|string|max:255',
-            'tipo_usuario' => 'required|string|max:255'
+            'tipo_usuario' => ['required', 'string', Rule::in($this->rolesAsignables())]
         ]);
 
         $user = User::create([
@@ -63,12 +110,19 @@ class UserController extends Controller
             return redirect()->back()->withErrors('Usuario no encontrado');
         }
 
+        $this->autorizarAcceso($user);
+
+        // Nadie puede cambiar su propio rol.
+        $puedeCambiarRol = (int) $user->id !== (int) auth()->id();
+
         $request->validate([
             'name' => 'string|max:255',
             'email' => 'email|unique:users,email,' . $id,
             'password' => 'nullable|string|min:6',
             'telefono' => 'nullable|string|max:255',
-            'tipo_usuario' => 'string|max:255'
+            'tipo_usuario' => $puedeCambiarRol
+                ? ['string', Rule::in($this->rolesAsignables())]
+                : ['nullable']
         ]);
 
         $user->name = $request->name ?? $user->name;
@@ -79,7 +133,11 @@ class UserController extends Controller
         }
 
         $user->telefono = $request->telefono ?? $user->telefono;
-        $user->tipo_usuario = $request->tipo_usuario ?? $user->tipo_usuario;
+
+        if ($puedeCambiarRol) {
+            $user->tipo_usuario = $request->tipo_usuario ?? $user->tipo_usuario;
+        }
+
         $user->save();
 
         $authUser = auth()->user();
@@ -106,6 +164,20 @@ class UserController extends Controller
         if (!$user) {
             return response()->json(['error' => 'Usuario no encontrado'], 404);
         }
+
+        if (!$this->puedeGestionar($user)) {
+            return response()->json([
+                'message' => 'No tiene permisos para eliminar este usuario.'
+            ], 403);
+        }
+
+        // La base borra en cascada los polígonos del usuario: evitar esa pérdida.
+        if (Poligono::where('user_id', $user->id)->exists()) {
+            return response()->json([
+                'message' => 'No se puede eliminar: el usuario tiene polígonos registrados y también se borrarían.'
+            ], 409);
+        }
+
         $user->delete();
         return response()->json(['message' => 'Usuario eliminado correctamente']);
     }
@@ -113,6 +185,7 @@ class UserController extends Controller
     public function edit($id)
     {
         $user = User::findOrFail($id);
+        $this->autorizarAcceso($user);
         $authUser = auth()->user();
 
         // Si el usuario autenticado es root, siempre muestra la vista de root

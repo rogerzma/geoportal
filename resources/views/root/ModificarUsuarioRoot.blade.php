@@ -53,6 +53,9 @@
                 <div class="col-md-4">
                     <h4>Tipo de usuario</h4>
                     <select class="form-control" name="tipo_usuario">
+                        @if ($user->tipo_usuario == 'root')
+                            <option value="root" selected>Superusuario</option>
+                        @endif
                         <option value="administrador" {{ $user->tipo_usuario == 'administrador' ? 'selected' : '' }}>Administrador</option>
                         <option value="tecnico" {{ $user->tipo_usuario == 'tecnico' ? 'selected' : '' }}>Técnico</option>
                         <option value="jefe_operativo" {{ $user->tipo_usuario == 'jefe_operativo' ? 'selected' : '' }}>Jefe operativo</option>

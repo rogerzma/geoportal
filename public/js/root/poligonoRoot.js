@@ -1408,7 +1408,12 @@ map.on(
                     'application/json',
 
                 Accept:
-                    'application/json'
+                    'application/json',
+
+                'X-CSRF-TOKEN':
+                    document.querySelector(
+                        'meta[name="csrf-token"]'
+                    )?.content ?? ''
             },
 
             body: JSON.stringify({
@@ -1616,7 +1621,12 @@ if (botonConfirmarEliminar) {
 
                     headers: {
                         Accept:
-                            'application/json'
+                            'application/json',
+
+                        'X-CSRF-TOKEN':
+                            document.querySelector(
+                                'meta[name="csrf-token"]'
+                            )?.content ?? ''
                     }
                 }
             )
@@ -1814,7 +1824,12 @@ if (formularioPoligono) {
                         'application/json',
 
                     Accept:
-                        'application/json'
+                        'application/json',
+
+                    'X-CSRF-TOKEN':
+                        document.querySelector(
+                            'meta[name="csrf-token"]'
+                        )?.content ?? ''
                 },
 
                 body:

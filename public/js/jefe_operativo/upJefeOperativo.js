@@ -35,6 +35,16 @@ $(document).ready(function () {
         });
     }
 
+    // Evita que un dato capturado se interprete como HTML.
+    function escaparHtml(valor) {
+        return String(valor ?? '')
+            .replaceAll('&', '&amp;')
+            .replaceAll('<', '&lt;')
+            .replaceAll('>', '&gt;')
+            .replaceAll('"', '&quot;')
+            .replaceAll("'", '&#039;');
+    }
+
     // 🧩 Crear nueva UP
     $('#validateReportButton').on('click', function () {
         const nombre_up = $('#nombre_up').val();
@@ -64,6 +74,11 @@ $(document).ready(function () {
             },
             error: function (xhr) {
                 console.error(xhr.responseText);
+                // Validación (422) u otro error: mostrar la causa real.
+                const mensaje = xhr.status === 422
+                    ? (xhr.responseJSON?.message || 'Revise los datos capturados.')
+                    : 'No se pudo crear la UP por un error del servidor. Intente de nuevo.';
+                $('#errorModal .modal-body p').text(mensaje);
                 $('#errorModal').modal('show');
             }
         });
@@ -118,11 +133,11 @@ $(document).ready(function () {
             const capturista = up.capturista ? up.capturista.name : '—';
             filas += `
                 <tr>
-                    <td>${up.nombre_up}</td>
-                    <td>${up.localidad}</td>
-                    <td>${capturista}</td>
-                    <td>${up.responsable}</td>
-                    <td>${up.telefono}</td>
+                    <td>${escaparHtml(up.nombre_up)}</td>
+                    <td>${escaparHtml(up.localidad)}</td>
+                    <td>${escaparHtml(capturista)}</td>
+                    <td>${escaparHtml(up.responsable)}</td>
+                    <td>${escaparHtml(up.telefono)}</td>
                     <td>
                         <a href="/jefe_operativo/up/poligonos?up_id=${up.id}" title="Ver mapa">
                              <img src="/images/map-icon.png" width="20" height="20" alt="Mapa">

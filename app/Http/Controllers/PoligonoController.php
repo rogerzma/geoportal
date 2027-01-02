@@ -157,9 +157,15 @@ class PoligonoController extends Controller
      */
     public function mapaInicial()
     {
-        return Poligono::with(
-            $this->relacionesPoligono()
-        )->get();
+        // Ruta pública: no incluir usuarios, UP ni otros datos personales.
+        return Poligono::select([
+            'id',
+            'nombre',
+            'cultivo',
+            'coordenadas',
+            'fecha_creacion',
+            'up_id',
+        ])->get();
     }
 
     /**
@@ -172,6 +178,17 @@ class PoligonoController extends Controller
                 $this->relacionesPoligono()
             )
             ->where('up_id', $up_id)
+            ->when(
+                !$this->puedeAccederUnidad(
+                    auth()->user(),
+                    UnidadProduccion::find($up_id)
+                ),
+                // Sin acceso a la UP: solo los polígonos de su jerarquía.
+                fn ($query) => $query->whereIn(
+                    'user_id',
+                    $this->usuariosPermitidosPoligonos(auth()->user()) ?? []
+                )
+            )
             ->get();
 
         return response()->json($poligonos);
@@ -229,13 +246,20 @@ class PoligonoController extends Controller
             'up_id' => [
                 'required',
                 'exists:unidad_produccion,id'
-            ],
-
-            'user_id' => [
-                'required',
-                'exists:users,id'
             ]
         ]);
+
+        if (
+            !$this->puedeAccederUnidad(
+                auth()->user(),
+                UnidadProduccion::find($datosValidados['up_id'])
+            )
+        ) {
+            return response()->json([
+                'message' =>
+                    'No tiene permisos para registrar polígonos en esta unidad de producción.'
+            ], 403);
+        }
 
         try {
             /*
@@ -333,8 +357,9 @@ class PoligonoController extends Controller
                 'up_id' =>
                     $datosValidados['up_id'],
 
+                // Siempre el usuario autenticado, no lo que envíe el navegador.
                 'user_id' =>
-                    $datosValidados['user_id']
+                    auth()->id()
             ]);
 
             $poligono->load(
@@ -500,11 +525,6 @@ class PoligonoController extends Controller
             'up_id' => [
                 'sometimes',
                 'exists:unidad_produccion,id'
-            ],
-
-            'user_id' => [
-                'sometimes',
-                'exists:users,id'
             ]
         ]);
 
@@ -521,6 +541,21 @@ class PoligonoController extends Controller
             return response()->json([
                 'message' =>
                     'No tiene permisos para modificar este polígono.'
+            ], 403);
+        }
+
+        // Si se mueve a otra UP, también debe tener acceso a ella.
+        if (
+            isset($datosValidados['up_id']) &&
+            (int) $datosValidados['up_id'] !== (int) $poligono->up_id &&
+            !$this->puedeAccederUnidad(
+                auth()->user(),
+                UnidadProduccion::find($datosValidados['up_id'])
+            )
+        ) {
+            return response()->json([
+                'message' =>
+                    'No tiene permisos sobre la unidad de producción seleccionada.'
             ], 403);
         }
 
@@ -626,11 +661,7 @@ class PoligonoController extends Controller
 
             'up_id' =>
                 $datosValidados['up_id']
-                ?? $poligono->up_id,
-
-            'user_id' =>
-                $datosValidados['user_id']
-                ?? $poligono->user_id
+                ?? $poligono->up_id
         ];
 
         /*
@@ -673,6 +704,13 @@ class PoligonoController extends Controller
         $poligono = Poligono::find($id);
 
         if ($poligono) {
+            if (!$this->puedeAccederPoligono(auth()->user(), $poligono)) {
+                return response()->json([
+                    'message' =>
+                        'No tiene permisos para eliminar este polígono.'
+                ], 403);
+            }
+
             $poligono->delete();
 
             return response()->json([
@@ -928,32 +966,27 @@ class PoligonoController extends Controller
                     'tipo_usuario',
                     'jefe_operativo'
                 )
-                ->whereIn(
-                    'created_by',
-                    $tecnicos
-                )
-                ->orWhere(
-                    'created_by',
-                    $auth->id
-                )
+                ->where(function ($query) use ($auth, $tecnicos) {
+                    $query
+                        ->whereIn('created_by', $tecnicos)
+                        ->orWhere('created_by', $auth->id);
+                })
                 ->pluck('id');
 
             $capturistas = User::where(
                     'tipo_usuario',
                     'capturista'
                 )
-                ->whereIn(
-                    'created_by',
+                ->where(function ($query) use (
+                    $auth,
+                    $tecnicos,
                     $jefesOperativos
-                )
-                ->orWhereIn(
-                    'created_by',
-                    $tecnicos
-                )
-                ->orWhere(
-                    'created_by',
-                    $auth->id
-                )
+                ) {
+                    $query
+                        ->whereIn('created_by', $jefesOperativos)
+                        ->orWhereIn('created_by', $tecnicos)
+                        ->orWhere('created_by', $auth->id);
+                })
                 ->pluck('id');
 
             $usuariosPermitidos =
@@ -1125,9 +1158,10 @@ class PoligonoController extends Controller
     public function poligonosOtrasUP($up_id)
     {
         // Lógica para obtener los polígonos de otras UP basados en $up_id
-        $poligonos = Poligono::with(
-            $this->relacionesPoligono()
-        )-> where('up_id', '<>', $up_id)->get(); 
+        // El mapa solo pinta estas áreas como ocupadas; no necesita más datos.
+        $poligonos = Poligono::select(['id', 'up_id', 'coordenadas'])
+            ->where('up_id', '<>', $up_id)
+            ->get();
 
         return response()->json($poligonos);
     }
@@ -1239,10 +1273,30 @@ class PoligonoController extends Controller
             return true;
         }
 
-        $unidad = $poligono->unidadProduccion;
+        return $this->puedeAccederUnidad(
+            $auth,
+            $poligono->unidadProduccion
+        );
+    }
 
-        if (!$unidad) {
+    /**
+     * Determinar si el usuario puede trabajar con los polígonos
+     * de una UP, con la misma jerarquía del listado de UP.
+     */
+    private function puedeAccederUnidad(
+        ?User $auth,
+        ?UnidadProduccion $unidad
+    ): bool {
+        if (!$auth || !$unidad) {
             return false;
+        }
+
+        $usuariosPermitidos =
+            $this->usuariosPermitidosPoligonos($auth);
+
+        // null = sin restricción (root y administrador).
+        if ($usuariosPermitidos === null) {
+            return true;
         }
 
         if ($usuariosPermitidos->contains((int) $unidad->created_by)) {
@@ -1259,7 +1313,7 @@ class PoligonoController extends Controller
     private function relacionesPoligono(): array
     {
         return [
-            'user',
+            'user:id,name',
             'unidadProduccion',
             'cultivoCatalogo',
             'varianteCultivo',

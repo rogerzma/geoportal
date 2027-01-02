@@ -8,6 +8,16 @@ $(document).ready(function () {
     });
     let usuarioAEliminarId = null;
 
+    // Evita que un dato capturado se interprete como HTML.
+    function escaparHtml(valor) {
+        return String(valor ?? '')
+            .replaceAll('&', '&amp;')
+            .replaceAll('<', '&lt;')
+            .replaceAll('>', '&gt;')
+            .replaceAll('"', '&quot;')
+            .replaceAll("'", '&#039;');
+    }
+
     // 🔄 Cargar usuarios al iniciar
     cargarUsuarios();
 
@@ -26,10 +36,10 @@ $(document).ready(function () {
         usuariosPagina.forEach(function (usuario) {
             filas += `
                 <tr>
-                    <td>${usuario.name}</td>
-                    <td>${usuario.email}</td>
-                    <td>${usuario.telefono || ''}</td>
-                    <td>${usuario.tipo_usuario ? usuario.tipo_usuario.charAt(0).toUpperCase() + usuario.tipo_usuario.slice(1) : ''}</td>
+                    <td>${escaparHtml(usuario.name)}</td>
+                    <td>${escaparHtml(usuario.email)}</td>
+                    <td>${escaparHtml(usuario.telefono)}</td>
+                    <td>${escaparHtml(usuario.tipo_usuario ? usuario.tipo_usuario.charAt(0).toUpperCase() + usuario.tipo_usuario.slice(1) : '')}</td>
                     <td>
                         <a
                             href="/tecnico/modificar-usuario/${usuario.id}"
@@ -139,7 +149,7 @@ $(document).ready(function () {
                 cargarUsuarios();
             },
             error: function (xhr) {
-                alert('Error al eliminar el usuario: ' + xhr.responseText);
+                alert('Error al eliminar el usuario: ' + (xhr.responseJSON?.message || 'intente de nuevo.'));
             }
         });
     });

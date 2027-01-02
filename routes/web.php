@@ -7,7 +7,9 @@ use App\Http\Controllers\UserController;
 use App\Http\Controllers\PoligonoController;
 use App\Http\Controllers\CultivoController;
 
-Auth::routes();
+// Registro público deshabilitado. El superusuario se crea con:
+// php artisan geoportal:crear-root
+Auth::routes(['register' => false]);
 
 Route::middleware(['auth'])->group(function () {
     Route::get('/usuarios', [UserController::class, 'index'])->name('usuarios.index');

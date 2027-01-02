@@ -255,7 +255,7 @@ class UPController extends Controller
 
         // CAPTURISTA → no puede crear UP para otros
         if ($auth->tipo_usuario === 'capturista') {
-            return view('capturista.CrearUPCapturista');
+            return view('capturista.CrearUpCapturista');
         }
 
         return abort(403, 'No autorizado');

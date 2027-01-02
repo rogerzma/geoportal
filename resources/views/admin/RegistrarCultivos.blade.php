@@ -209,8 +209,8 @@
 
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script>
-    const urlCultivosStore = "{{ route('root.cultivos.store') }}";
-    const urlCultivosRedirect = "{{ route('administrar-cultivos-root') }}";
+    const urlCultivosStore = "{{ route('admin.cultivos.store') }}";
+    const urlCultivosRedirect = "{{ route('administrar-cultivos-admin') }}";
 </script>
 <script src="{{ asset('js/root/cultivos/cultivoRoot.js') }}"></script>
 
